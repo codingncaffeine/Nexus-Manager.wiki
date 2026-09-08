@@ -6,6 +6,7 @@
 - [Device Access on Linux](Device-Access-on-Linux)
 - [Rendering](Rendering)
 - [Music Visualizers](Music-Visualizers)
+- [Hardening](Hardening)
 - [How We Measured It](How-We-Measured-It)
 - [Traps](Traps)
 

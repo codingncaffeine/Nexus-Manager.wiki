@@ -19,6 +19,7 @@ Not affiliated with or endorsed by Corsair.
 | [Device Access on Linux](Device-Access-on-Linux) | udev, `uaccess`, and the rule-ordering trap that silently grants nothing |
 | [Rendering](Rendering) | Drawing for a 13.3:1 strip with 18-bit colour |
 | [Music Visualizers](Music-Visualizers) | Audio capture, the analysis chain, and 32 modes |
+| [Hardening](Hardening) | What the application can do, what was found reviewing it, and what is deliberately not done |
 | [How We Measured It](How-We-Measured-It) | The method: instruments, and controls in both directions |
 | [Traps](Traps) | The mistakes, kept because each one cost real time |
 

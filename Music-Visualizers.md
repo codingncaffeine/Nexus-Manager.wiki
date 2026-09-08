@@ -6,6 +6,8 @@ the same ratio a bar graph, a VU meter and a scrolling spectrogram already have.
 
 32 modes ship, all holding 30 fps on hardware.
 
+![The Music Visualizer tab](music-visualizer.png)
+
 ## Capture: use the PulseAudio interface
 
 The visualizers read the **default sink's monitor**, so they react to whatever

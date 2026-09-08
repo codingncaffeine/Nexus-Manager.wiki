@@ -76,6 +76,11 @@ yellow-shifted (see [The Panel](The-Panel#the-green-primary-is-yellow-shifted)).
   real reason to offer them rather than a nostalgic one.
 - **Every palette is provisional until it has been seen on the glass.**
 
+![The dashboard](dashboard.png)
+
+*Every sensor the machine reports, discovered rather than listed. 78 across
+seven devices on this desktop.*
+
 ## Layout
 
 The strip is divided among cells — sensor readouts, touch buttons and visualizers
