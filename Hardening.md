@@ -215,6 +215,50 @@ advisory is found without waiting for a commit:
 so a check written the obvious way is permanently green and can never fail —
 which is worse than having no check at all, because it would be believed.
 
+### Static analysis, triaged rather than counted
+
+CodeQL's `security-and-quality` set returns roughly 190 findings on this
+codebase. None carry a security severity. That is not the same as none
+mattering, and the first pass here dismissed them by category and shipped —
+which is how the two below reached a release.
+
+**The four `error`-severity findings.** Three are false positives: `i * 2 *
+Math.PI` where `i` is 0, 1 or 2, and two multiplications whose operand is
+already `Math.Clamp`ed. The fourth was real, and not for the reason the rule
+gave. `Width = Columns * 202 + 24` takes `Columns` from a user-editable
+`dashboard.json` with no bounds; a negative value asks the toolkit for a width
+of −582, which throws during the first layout pass and leaves the editor **hung
+at startup**. CodeQL called it a possible overflow, which it is not at any
+plausible value — the rule was wrong about the mechanism and right about the
+line. Clamped in the setter, since that is what the deserialiser calls.
+
+**The 117 broad-`catch` findings.** Nearly all are correct: disposal, cancelling
+a token, awaiting a pump that has just been cancelled, killing a process that
+has already exited, setting brightness on a device that may not be there. Four
+were not, and they share one shape — **a catch that turns "I could not tell"
+into a definite claim**:
+
+- `DashboardLayout.Save` swallowed every write failure. That file holds the
+  renames, the group order, the hidden sensors and the Home pins, so a failed
+  write meant the arrangement was silently lost on exit.
+- `FindMprisPlayer` returned null both for "no player is running" and for
+  "could not ask", and the caller reported the first. A missing `busctl` told
+  the user no player was running while one was playing.
+- Fixing that exposed `LastError` never being cleared, so it meant *the first
+  thing that ever went wrong* rather than what just happened.
+- `MonitorRunning` returned false when it could not tell, reporting a suspended
+  monitor when the truth was that `pactl` had not run.
+
+That shape is worth naming because it caused three separate misdiagnoses during
+this work: a permissions fault, a sandbox denial and genuine contention all
+surfaced as *"the panel is already being driven by another instance"*, sending
+the reader to stop a process that did not exist. **A failure path is a
+diagnostic. Give the sentinel one meaning and report every other cause as
+itself.**
+
+The remaining ~110 broad catches are documented cleanup and best-effort paths
+and are left as they are.
+
 ## Not done, and worth doing
 
 Stated plainly rather than left for someone to discover:
