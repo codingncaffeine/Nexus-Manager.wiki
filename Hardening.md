@@ -78,8 +78,24 @@ lock between probes and quietly invalidate every result after it.
 
 ## What the review found
 
-Five faults, all in 0.0.3, all fixed in 0.0.4. They are listed because the
-interesting part is the pattern rather than the individual bugs.
+Five faults from the first pass, all in 0.0.3 and all fixed in 0.0.4, plus one
+that static analysis caught afterwards. They are listed because the pattern
+matters more than the individual bugs.
+
+⭐ **The one CodeQL found is the most instructive.** The `GlowPills` visualizer
+constructed four `SKRoundRect` objects per bar per frame and disposed none of
+them. `SKRoundRect` wraps native memory the garbage collector cannot see, so
+they leaked with **no GC pressure at all** — no memory warning, no collection,
+nothing in a managed heap profile, and no symptom until the kernel kills the
+process. At 64 bands and 30 fps that is roughly 7700 native objects a second,
+in the mode most likely to be left running for hours.
+
+That is the same failure mode that had already OOM-killed the editor once, in
+a file whose own header comment warns about it — and it was written again
+anyway. Measuring RSS would have caught it, but only after running the right
+mode for several minutes with the hardware free. The query caught it on its
+first run. The fix is the overload that allocates nothing at all:
+`DrawRoundRect(SKRect, rx, ry, paint)`.
 
 - **The bundled systemd unit could never start the daemon.** `ProtectHome=`
   covers `/run/user` as well as `/home` and `/root`, so the directory holding
@@ -118,26 +134,80 @@ broken unit as a negative control.
 - Dependency lists in the `.deb` and the PKGBUILD are derived from a sweep of
   the published binaries — `objdump -p` for `NEEDED` entries plus a strings
   sweep for anything loaded by `dlopen` — rather than written from memory.
-- `dotnet list package --vulnerable --include-transitive` reports nothing across
-  all seven projects, and nothing deprecated.
 - `packaging/test-deb.sh` asserts the package contents against the tree it was
   built from and then launches the binaries out of the extracted package with
   `DOTNET_ROOT` scrubbed, so a bundle that silently fell back to a developer
-  toolchain would be caught.
+  toolchain would be caught. It also starts the packaged systemd unit and
+  requires it to reach its ready state.
+
+### Builds are deterministic — but not yet reproducible across machines
+
+Be precise about this, because the two get conflated and only one of them is
+true here.
+
+**What holds:** on one machine with one toolchain, two builds of the same commit
+produce a **byte-identical** release tarball. CI asserts it on every push by
+building twice and comparing, so it cannot quietly regress.
+
+**What does not hold yet:** a build on CI and a build on a workstation, from the
+same commit, produce **different** tarballs. Measured — CI produced
+`ec3138bb…`, the workstation `4646bfa2…`. The remaining difference is the .NET
+runtime that a self-contained publish bundles: its version tracks the installed
+SDK and runtime patch, and two machines rarely have exactly the same one.
+`global.json` pins the SDK feature band, which narrows this but does not close
+it.
+
+So the honest claim is: **you can verify a release if you match the toolchain**,
+and not otherwise. That is weaker than "anyone can rebuild and compare", which
+is what a reproducible-builds badge would imply, and it is not claimed here.
+
+Two things had to be fixed even to get determinism, and the first is the one
+people miss:
+
+- **The compiler embedded absolute build paths.** Every assembly carried the
+  path it was built from — enough that the same source built in two directories
+  produced different binaries, and enough to leak the developer's username and
+  directory layout into a public artifact and into any stack trace a user pasted
+  into a bug report. `PathMap` rewrites the source root so paths ship as
+  `/nexus-manager/…`.
+- **A deterministic tree does not give a deterministic tarball.** `tar` records
+  mtimes, ownership and entry order, and `gzip` stamps the time into its own
+  header, so two identical trees still hashed differently. Sorted entries, epoch
+  mtimes, numeric root ownership and `gzip -n` pin it; `SOURCE_DATE_EPOCH` is
+  honoured so an older release can be reproduced exactly.
+
+Each release ships a `SHA256SUMS` file. It proves a download was not corrupted.
+It does not prove authenticity, and it is not a signature.
+### Continuous integration
+
+Every push and pull request, plus a weekly run so that a newly published
+advisory is found without waiting for a commit:
+
+| Job | What it proves |
+|---|---|
+| build | Compiles with warnings as errors, runs the DSP self-test, renders a real frame through SkiaSharp, and runs the editor's full view self-test under `xvfb` |
+| audit | `dotnet list package --vulnerable --include-transitive` and the deprecated-package check |
+| reproducible | Builds the release tarball twice and fails if the checksums differ |
+| codeql | CodeQL for C# with the `security-and-quality` query set |
+
+⛔ The audit job **reads the output rather than the exit status**.
+`dotnet list package --vulnerable` exits 0 even when it finds vulnerabilities,
+so a check written the obvious way is permanently green and can never fail —
+which is worse than having no check at all, because it would be believed.
 
 ## Not done, and worth doing
 
 Stated plainly rather than left for someone to discover:
 
-- **Releases are not signed.** No GPG signature on tags or artifacts, and no
-  build provenance attestation. The AUR package pins a SHA-256 of the release
-  tarball, which protects against a corrupted download but not against a
-  compromised release.
-- **There is no CI.** Everything is built and tested on one machine. No
-  automated dependency scanning, no static analysis on push.
-- **Builds are not reproducible.** A .NET publish embeds timestamps, so two
-  builds of the same commit differ. Nobody can independently confirm that a
-  published binary came from the published source.
+- **Releases are not signed.** There is no GPG signature on tags or artifacts
+  and no build provenance attestation. `SHA256SUMS` ships with each release and
+  the AUR package pins the tarball's hash, which protects against a corrupted
+  download; neither establishes authenticity if the release itself were
+  replaced. Reproducibility narrows this — anyone can rebuild the tag and
+  compare — but it is not a substitute for a signature.
+- **Release artifacts are built on a workstation, not in CI.** CI proves the
+  tree builds and is reproducible, but the bytes that get uploaded are still
+  produced by hand.
 - **No portal or Flatpak confinement.** The application needs raw `hidraw` and
   `uinput` access, which sandboxed packaging formats do not grant well. This is
   a real limitation rather than an oversight.
