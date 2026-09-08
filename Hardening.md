@@ -82,20 +82,40 @@ Five faults from the first pass, all in 0.0.3 and all fixed in 0.0.4, plus one
 that static analysis caught afterwards. They are listed because the pattern
 matters more than the individual bugs.
 
-⭐ **The one CodeQL found is the most instructive.** The `GlowPills` visualizer
-constructed four `SKRoundRect` objects per bar per frame and disposed none of
-them. `SKRoundRect` wraps native memory the garbage collector cannot see, so
-they leaked with **no GC pressure at all** — no memory warning, no collection,
-nothing in a managed heap profile, and no symptom until the kernel kills the
-process. At 64 bands and 30 fps that is roughly 7700 native objects a second,
-in the mode most likely to be left running for hours.
+⭐ **The one CodeQL found is instructive, but not for the reason first written
+here.** The `GlowPills` visualizer constructed four `SKRoundRect` objects per bar
+per frame and disposed none of them — roughly 7700 native wrappers a second at 64
+bands and 30 fps. `cs/local-not-disposed` flagged it on the first run.
 
-That is the same failure mode that had already OOM-killed the editor once, in
-a file whose own header comment warns about it — and it was written again
-anyway. Measuring RSS would have caught it, but only after running the right
-mode for several minutes with the hardware free. The query caught it on its
-first run. The fix is the overload that allocates nothing at all:
-`DrawRoundRect(SKRect, rx, ry, paint)`.
+⛔ **It was then described on this page as an OOM-class leak. Measurement says it
+is not.** An A/B soak — the same instrument on both arms, with the leaky build
+rebuilt from the same commit as a negative control — could not tell them apart:
+
+| build | RSS after warm-up | intervals where RSS went **down** |
+|---|---|---|
+| fixed | +704 kB over 80 s | several |
+| leaky | +896 kB over 152 s (0.35 MB/min) | **7 of 25** |
+
+A real leak never decreases. Both arms are flat with occasional heap-growth
+steps, and 2.5 minutes at an alleged 7700 leaked objects a second would have
+added hundreds of megabytes if the claim were true.
+
+**Why this one self-limits, and the earlier one did not.** Thousands of small
+managed wrappers a second is heavy gen0 pressure: the collector runs constantly,
+finalizers execute, and the native memory behind them is reclaimed. The leak that
+actually OOM-killed the editor was the opposite shape — *fewer but larger* native
+allocations that never generated enough managed pressure to trigger a collection
+at all. **Object count is not the danger; the ratio of native bytes to managed
+pressure is.**
+
+The fix still ships: an undisposed `IDisposable` in a per-frame path is a real
+defect, the non-allocating overload `DrawRoundRect(SKRect, rx, ry, paint)` is
+strictly better, and it costs nothing. But the honest description is *avoidable
+allocation and finalizer churn*, not a memory leak users would notice.
+
+The lesson worth keeping is the one about the write-up rather than the code: the
+severity was asserted from a static finding and published before anything
+measured it.
 
 - **The bundled systemd unit could never start the daemon.** `ProtectHome=`
   covers `/run/user` as well as `/home` and `/root`, so the directory holding
