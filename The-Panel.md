@@ -7,6 +7,11 @@ is readable from feature report 5, at offset 6.
 Everything below was measured on real hardware. Where a number came from
 Corsair's marketing material it says so, and it was checked anyway.
 
+![The panel editor, with the strip previewed at 2x](panel-editor.png)
+
+*The editor's preview is the 640x48 strip at 2x, drawn by the same code that
+drives the hardware — so what is on screen is what lands on the glass.*
+
 ## The aspect ratio is the whole design constraint
 
 640 × 48 is **13.33 : 1**.
